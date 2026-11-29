@@ -74,6 +74,7 @@ fun ResultsRoute(
         viewModel(factory = ResultsViewModelFactory(repository))
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val workoutEditor by viewModel.workoutEditor.collectAsStateWithLifecycle()
+    val workoutDeletion by viewModel.workoutDeletion.collectAsStateWithLifecycle()
 
     LaunchedEffect(initialExerciseId, uiState.exerciseStats) {
         initialExerciseId
@@ -105,6 +106,10 @@ fun ResultsRoute(
         onWorkoutDraftChanged = viewModel::updateWorkoutDraft,
         onSaveWorkoutEdit = viewModel::saveWorkoutEdit,
         onDismissWorkoutEditor = viewModel::dismissWorkoutEditor,
+        workoutDeletion = workoutDeletion,
+        onDeleteWorkout = viewModel::requestWorkoutDeletion,
+        onConfirmWorkoutDeletion = viewModel::confirmWorkoutDeletion,
+        onDismissWorkoutDeletion = viewModel::dismissWorkoutDeletion,
         modifier = modifier,
     )
 }
@@ -127,9 +132,14 @@ fun ResultsScreen(
     onWorkoutDraftChanged: (WorkoutEditDraft) -> Unit = {},
     onSaveWorkoutEdit: () -> Unit = {},
     onDismissWorkoutEditor: () -> Unit = {},
+    workoutDeletion: WorkoutDeletionState? = null,
+    onDeleteWorkout: (WorkoutDetailUiModel) -> Unit = {},
+    onConfirmWorkoutDeletion: () -> Unit = {},
+    onDismissWorkoutDeletion: () -> Unit = {},
 ) {
     val hasVisibleResults = uiState.recentWorkouts.isNotEmpty() || uiState.exerciseStats.isNotEmpty()
-    if (!hasVisibleResults && !uiState.hasHistoricalData && workoutEditor == null) {
+    val hasWorkoutDialog = workoutEditor != null || workoutDeletion != null
+    if (!hasVisibleResults && !uiState.hasHistoricalData && !hasWorkoutDialog) {
         EmptyState(
             icon = GymbroIcons.Results,
             title = "No results yet",
@@ -234,11 +244,12 @@ fun ResultsScreen(
         )
     }
 
-    uiState.selectedWorkoutDetail?.takeIf { workoutEditor == null }?.let { detail ->
+    uiState.selectedWorkoutDetail?.takeUnless { hasWorkoutDialog }?.let { detail ->
         WorkoutDetailDialog(
             detail = detail,
             onDismiss = onDismissWorkoutDetail,
             onEditWorkout = { onEditWorkout(detail) },
+            onDeleteWorkout = { onDeleteWorkout(detail) },
             onEditWorkoutNotes = {
                 noteEditRequest =
                     ResultNoteEditRequest(
@@ -267,6 +278,10 @@ fun ResultsScreen(
                     )
             },
         )
+    }
+
+    workoutDeletion?.let { deletion ->
+        WorkoutDeletionDialog(deletion, onConfirmWorkoutDeletion, onDismissWorkoutDeletion)
     }
 
     workoutEditor?.let { editor ->
@@ -804,11 +819,40 @@ private fun ExerciseStatsMetricSection(detail: ExerciseStatsDetailUiModel) {
 }
 
 @Composable
+private fun WorkoutDeletionDialog(
+    deletion: WorkoutDeletionState,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete workout?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("This permanently deletes the workout and its recorded results.")
+                deletion.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, enabled = !deletion.isDeleting) {
+                Text("Delete", color = if (deletion.isDeleting) Color.Unspecified else MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !deletion.isDeleting) {
+                Text("Cancel")
+            }
+        },
+    )
+}
+
+@Composable
 private fun WorkoutDetailDialog(
     detail: WorkoutDetailUiModel,
     onDismiss: () -> Unit,
     onEditWorkoutNotes: () -> Unit,
     onEditWorkout: () -> Unit,
+    onDeleteWorkout: () -> Unit,
     onEditExerciseNotes: (WorkoutExerciseDetailUiModel) -> Unit,
     onEditSetNotes: (WorkoutSetDetailUiModel) -> Unit,
 ) {
@@ -844,6 +888,13 @@ private fun WorkoutDetailDialog(
                             } else {
                                 "Edit workout notes"
                             },
+                    )
+                }
+                IconButton(onClick = onDeleteWorkout) {
+                    Icon(
+                        imageVector = GymbroIcons.Delete,
+                        contentDescription = "Delete workout",
+                        tint = MaterialTheme.colorScheme.error,
                     )
                 }
             }

@@ -880,6 +880,50 @@ class WorkoutRepositoryTest {
         }
 
     @Test
+    fun startWorkoutPrefersScheduleTargetsAndFillsBlankFieldsFromPreviousSets() =
+        runTest {
+            val previousRun = unfinishedWorkoutRun(finishedAt = 2000L).copy(scheduleId = 7L)
+            val dao =
+                FakeWorkoutRunDao(
+                    workoutRuns = mutableMapOf(previousRun.id to previousRun),
+                    exerciseResults =
+                        listOf(
+                            exerciseResult(
+                                id = 100L,
+                                workoutRunId = previousRun.id,
+                                exerciseId = 42L,
+                                exerciseNameSnapshot = "Bench Press",
+                                trackingModeSnapshot = TrackingMode.Strength.databaseValue,
+                                sortOrder = 0,
+                            ),
+                        ),
+                    setResults =
+                        listOf(
+                            setResult(exerciseResultId = 100L, setOrder = 0, reps = 10, weight = 40.0),
+                            setResult(exerciseResultId = 100L, setOrder = 1, reps = 9, weight = 42.5),
+                        ),
+                )
+            val repository =
+                WorkoutRepository(
+                    workoutRunDao = dao,
+                    scheduleDao =
+                        FakeWorkoutScheduleDao(
+                            schedule = schedule(id = 7, name = "Push Day"),
+                            scheduleExercises = listOf(scheduleExercise(7, 42, 0, targetSets = 3, targetReps = 8)),
+                        ),
+                    exerciseDao =
+                        FakeWorkoutExerciseDao(
+                            exercises = mapOf(42L to exercise(42, "Bench Press", TrackingMode.Strength.databaseValue)),
+                        ),
+                )
+
+            repository.startWorkout(scheduleId = 7, nowMillis = 3000L)
+
+            assertEquals(listOf(8, 8, 8), dao.insertedSetResults.map { it.reps })
+            assertEquals(listOf(40.0, 42.5, null), dao.insertedSetResults.map { it.weight })
+        }
+
+    @Test
     fun startWorkoutUsesScheduleTargetsWhenExerciseWasNotInPreviousRun() =
         runTest {
             val latestCompletedRun =
@@ -1195,17 +1239,23 @@ class WorkoutRepositoryTest {
         }
 
     @Test
-    fun discardWorkoutRemovesOnlyTheSelectedRunAndItsResults() =
+    fun discardWorkoutRemovesOnlyTheSelectedRunAndItsResults() = verifyWorkoutRemoval(finishedAt = null)
+
+    @Test
+    fun deleteCompletedWorkoutRemovesOnlyTheSelectedRunAndItsResults() = verifyWorkoutRemoval(finishedAt = 9000L)
+
+    private fun verifyWorkoutRemoval(finishedAt: Long?) =
         runTest {
-            val activeRun = unfinishedWorkoutRun()
+            val selectedRun = unfinishedWorkoutRun(finishedAt = finishedAt)
+            val otherRun = unfinishedWorkoutRun().copy(id = 99L)
             val workoutRunDao =
                 FakeWorkoutRunDao(
-                    workoutRuns = mutableMapOf(activeRun.id to activeRun),
+                    workoutRuns = mutableMapOf(selectedRun.id to selectedRun, otherRun.id to otherRun),
                     exerciseResults =
                         listOf(
                             exerciseResult(
                                 id = 10L,
-                                workoutRunId = activeRun.id,
+                                workoutRunId = selectedRun.id,
                                 exerciseId = 1L,
                                 exerciseNameSnapshot = "Squat",
                                 trackingModeSnapshot = TrackingMode.Strength.databaseValue,
@@ -1233,12 +1283,21 @@ class WorkoutRepositoryTest {
                     exerciseDao = FakeWorkoutExerciseDao(),
                 )
 
-            repository.discardWorkout(workoutRunId = activeRun.id)
+            if (finishedAt == null) {
+                repository.discardWorkout(workoutRunId = selectedRun.id)
+            } else {
+                assertEquals(
+                    IllegalArgumentException::class,
+                    runCatching { repository.deleteCompletedWorkout(otherRun.id) }.exceptionOrNull()?.let { it::class },
+                )
+                repository.deleteCompletedWorkout(workoutRunId = selectedRun.id)
+            }
 
-            assertEquals(null, workoutRunDao.getWorkoutRun(activeRun.id))
-            assertEquals(emptyList<ExerciseResultEntity>(), workoutRunDao.getExerciseResults(activeRun.id))
+            assertEquals(null, workoutRunDao.getWorkoutRun(selectedRun.id))
+            assertEquals(emptyList<ExerciseResultEntity>(), workoutRunDao.getExerciseResults(selectedRun.id))
             assertEquals(emptyList<SetResultEntity>(), workoutRunDao.getSetResults(exerciseResultId = 10L))
-            assertEquals(1, workoutRunDao.getExerciseResults(99L).size)
+            assertEquals(otherRun, workoutRunDao.getWorkoutRun(otherRun.id))
+            assertEquals(1, workoutRunDao.getExerciseResults(otherRun.id).size)
             assertEquals(1, workoutRunDao.getSetResults(exerciseResultId = 11L).size)
         }
 

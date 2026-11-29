@@ -27,6 +27,10 @@ interface ResultsSource {
         error("Workout editing is unavailable")
     }
 
+    suspend fun deleteCompletedWorkout(workoutRunId: Long) {
+        error("Workout deletion is unavailable")
+    }
+
     fun observeWorkoutRuns(): Flow<List<WorkoutRunEntity>>
 
     fun observeResultChanges(): Flow<Unit> = flowOf(Unit)
@@ -58,6 +62,10 @@ class WorkoutRepositoryResultsSource(
 ) : ResultsSource {
     override suspend fun saveCompletedWorkout(edit: CompletedWorkoutEdit) {
         repository.saveCompletedWorkout(edit, System.currentTimeMillis())
+    }
+
+    override suspend fun deleteCompletedWorkout(workoutRunId: Long) {
+        repository.deleteCompletedWorkout(workoutRunId)
     }
 
     override fun observeWorkoutRuns(): Flow<List<WorkoutRunEntity>> = repository.observeCompletedWorkoutRuns()
@@ -121,6 +129,36 @@ class ResultsViewModel(
     val uiState: StateFlow<ResultsUiState> = _uiState.asStateFlow()
     private val _workoutEditor = MutableStateFlow<WorkoutEditorState?>(null)
     val workoutEditor: StateFlow<WorkoutEditorState?> = _workoutEditor.asStateFlow()
+
+    private val _workoutDeletion = MutableStateFlow<WorkoutDeletionState?>(null)
+    val workoutDeletion: StateFlow<WorkoutDeletionState?> = _workoutDeletion.asStateFlow()
+
+    fun requestWorkoutDeletion(detail: WorkoutDetailUiModel) {
+        if (_workoutDeletion.value == null) {
+            _workoutDeletion.value = WorkoutDeletionState(detail.runId)
+        }
+    }
+
+    fun dismissWorkoutDeletion() {
+        if (_workoutDeletion.value?.isDeleting != true) _workoutDeletion.value = null
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    fun confirmWorkoutDeletion() {
+        val current = _workoutDeletion.value?.takeUnless { it.isDeleting } ?: return
+        _workoutDeletion.value = current.copy(isDeleting = true, error = null)
+        scope.launch {
+            try {
+                source.deleteCompletedWorkout(current.runId)
+                if (selectedWorkoutId == current.runId) dismissWorkoutDetail()
+                _workoutDeletion.value = null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _workoutDeletion.value = current.copy(error = "Unable to delete workout. Try again.")
+            }
+        }
+    }
 
     fun editWorkout(detail: WorkoutDetailUiModel) {
         if (_workoutEditor.value?.isSaving == true) return

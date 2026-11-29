@@ -196,6 +196,45 @@ class ResultsViewModelTest {
         }
 
     @Test
+    fun workoutDeletionRequiresConfirmationAndRefreshesHistory() =
+        runTest {
+            val source =
+                FakeResultsSource(
+                    workoutRuns =
+                        listOf(
+                            workoutRun(id = 7, startedAt = 1000, finishedAt = 61000),
+                            workoutRun(id = 8, startedAt = 62000, finishedAt = 122000),
+                        ),
+                )
+            val viewModel = ResultsViewModel(source, viewModelScope(), clock = { 100 * MILLIS_PER_DAY })
+            advanceUntilIdle()
+
+            viewModel.selectWorkout(
+                viewModel.uiState.value.recentWorkouts
+                    .single { it.runId == 7L },
+            )
+            val detail = requireNotNull(viewModel.uiState.value.selectedWorkoutDetail)
+            viewModel.requestWorkoutDeletion(detail)
+            viewModel.dismissWorkoutDeletion()
+            advanceUntilIdle()
+            assertEquals(detail, viewModel.uiState.value.selectedWorkoutDetail)
+            assertEquals(2, viewModel.uiState.value.recentWorkouts.size)
+
+            viewModel.requestWorkoutDeletion(detail)
+            viewModel.confirmWorkoutDeletion()
+            advanceUntilIdle()
+
+            assertEquals(
+                8L,
+                viewModel.uiState.value.recentWorkouts
+                    .single()
+                    .runId,
+            )
+            assertEquals(null, viewModel.uiState.value.selectedWorkoutDetail)
+            assertEquals(null, viewModel.workoutDeletion.value)
+        }
+
+    @Test
     fun invalidDraftAndRangeChangesKeepEditorOpen() =
         runTest {
             val source =
@@ -2322,6 +2361,10 @@ private class FakeResultsSource(
 
     init {
         resultChanges.tryEmit(Unit)
+    }
+
+    override suspend fun deleteCompletedWorkout(workoutRunId: Long) {
+        workoutRuns.value = workoutRuns.value.filterNot { it.id == workoutRunId }
     }
 
     override fun observeWorkoutRuns(): Flow<List<WorkoutRunEntity>> = workoutRuns

@@ -258,3 +258,9 @@ data class ChartPoint(
     val label: String,
     val value: Double,
 )
+
+data class WorkoutDeletionState(
+    val runId: Long,
+    val isDeleting: Boolean = false,
+    val error: String? = null,
+)

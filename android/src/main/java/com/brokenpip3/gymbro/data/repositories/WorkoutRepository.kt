@@ -224,10 +224,25 @@ class WorkoutRepository internal constructor(
     }
 
     suspend fun discardWorkout(workoutRunId: Long) {
+        removeWorkout(workoutRunId, completed = false)
+    }
+
+    suspend fun deleteCompletedWorkout(workoutRunId: Long) {
+        removeWorkout(workoutRunId, completed = true)
+    }
+
+    private suspend fun removeWorkout(
+        workoutRunId: Long,
+        completed: Boolean,
+    ) {
         transactionRunner.run {
             val workoutRun = workoutRunDao.getWorkoutRun(workoutRunId) ?: return@run
-            require(workoutRun.finishedAt == null) {
-                "Cannot discard workout: workout $workoutRunId is already finished"
+            if (completed) {
+                require(workoutRun.finishedAt != null) { "Only completed workouts can be deleted" }
+            } else {
+                require(workoutRun.finishedAt == null) {
+                    "Cannot discard workout: workout $workoutRunId is already finished"
+                }
             }
 
             workoutRunDao.getExerciseResults(workoutRunId).forEach { exerciseResult ->
@@ -235,7 +250,7 @@ class WorkoutRepository internal constructor(
                 workoutRunDao.deleteExerciseResult(exerciseResult.id)
             }
             check(workoutRunDao.deleteWorkoutRun(workoutRunId) == 1) {
-                "Unable to discard workout $workoutRunId"
+                "Unable to remove workout $workoutRunId"
             }
         }
     }
@@ -441,33 +456,20 @@ class WorkoutRepository internal constructor(
         scheduleExercise: ScheduleExerciseEntity,
         previousExerciseResult: ExerciseResultEntity?,
     ) {
+        val previousSets =
+            previousExerciseResult?.let { workoutRunDao.getSetResults(it.id) }.orEmpty()
         val setResults =
-            previousExerciseResult
-                ?.let { previous -> workoutRunDao.getSetResults(previous.id).toStarterSetResults(exerciseResultId) }
-                ?: scheduleExercise.toPlannedSetResults(
-                    exerciseResultId = exerciseResultId,
-                    trackingMode = exerciseResult.trackingModeSnapshot.toTrackingMode(),
-                )
+            scheduleExercise.toStarterSetResults(
+                exerciseResultId = exerciseResultId,
+                trackingMode = exerciseResult.trackingModeSnapshot.toTrackingMode(),
+                previousSets = previousSets,
+            )
 
         setResults.forEach { setResult ->
             workoutRunDao.insertSetResult(setResult)
         }
     }
 }
-
-private fun List<SetResultEntity>.toStarterSetResults(exerciseResultId: Long): List<SetResultEntity> =
-    mapIndexed { setOrder, previousSet ->
-        SetResultEntity(
-            exerciseResultId = exerciseResultId,
-            setOrder = setOrder,
-            reps = previousSet.reps,
-            weight = previousSet.weight,
-            durationSeconds = previousSet.durationSeconds,
-            distance = previousSet.distance,
-            notes = null,
-            isCompleted = false,
-        )
-    }
 
 private fun List<ExerciseResultEntity>.findPreviousMatch(exerciseResult: ExerciseResultEntity): ExerciseResultEntity? =
     firstOrNull { previous ->
@@ -485,26 +487,26 @@ private fun ExerciseResultEntity.matchesExerciseIdentity(other: ExerciseResultEn
             trackingModeSnapshot == other.trackingModeSnapshot
     }
 
-private fun ScheduleExerciseEntity.toPlannedSetResults(
+private fun ScheduleExerciseEntity.toStarterSetResults(
     exerciseResultId: Long,
     trackingMode: TrackingMode,
+    previousSets: List<SetResultEntity>,
 ): List<SetResultEntity> {
-    val sets = targetSets?.takeIf { targetSets -> targetSets > 0 } ?: return emptyList()
+    val setCount = targetSets?.takeIf { it > 0 } ?: previousSets.size
+    val reps = targetReps.takeIf { trackingMode != TrackingMode.Timed }
+    val weight = targetWeight.takeIf { trackingMode == TrackingMode.Strength }
+    val durationSeconds = targetDurationSeconds.takeIf { trackingMode == TrackingMode.Timed }
+    val distance = targetDistance.takeIf { trackingMode == TrackingMode.Timed }
 
-    return List(sets) { index ->
+    return List(setCount) { index ->
+        val previous = previousSets.getOrNull(index)
         SetResultEntity(
             exerciseResultId = exerciseResultId,
             setOrder = index,
-            reps =
-                when (trackingMode) {
-                    TrackingMode.Strength,
-                    TrackingMode.Bodyweight,
-                    -> targetReps
-                    TrackingMode.Timed -> null
-                },
-            weight = targetWeight.takeIf { trackingMode == TrackingMode.Strength },
-            durationSeconds = targetDurationSeconds.takeIf { trackingMode == TrackingMode.Timed },
-            distance = targetDistance.takeIf { trackingMode == TrackingMode.Timed },
+            reps = reps ?: previous?.reps,
+            weight = weight ?: previous?.weight,
+            durationSeconds = durationSeconds ?: previous?.durationSeconds,
+            distance = distance ?: previous?.distance,
             notes = null,
             isCompleted = false,
         )
