@@ -1,6 +1,7 @@
 package com.brokenpip3.gymbro.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,6 +14,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -23,18 +26,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.brokenpip3.gymbro.data.entities.ExerciseEntity
 import com.brokenpip3.gymbro.domain.TrackingMode
 import com.brokenpip3.gymbro.ui.components.CategoryChip
@@ -43,57 +43,10 @@ import com.brokenpip3.gymbro.ui.components.GymbroIcons
 import com.brokenpip3.gymbro.ui.components.GymbroListTextRole
 import com.brokenpip3.gymbro.ui.components.color
 import com.brokenpip3.gymbro.ui.rememberKeyboardDismissal
-import com.brokenpip3.gymbro.ui.screens.exercises.ExerciseCreator
 import com.brokenpip3.gymbro.ui.screens.exercises.ExerciseListItem
-import com.brokenpip3.gymbro.ui.screens.exercises.ExerciseListViewModel
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-
-@Composable
-fun ExercisesRoute(
-    repository: ExerciseCreator,
-    onCreateExercise: () -> Unit,
-    onEditExercise: (Long) -> Unit,
-    onOpenExerciseStats: (Long) -> Unit = {},
-    groupByCategory: Boolean = false,
-    modifier: Modifier = Modifier,
-) {
-    val viewModel: ExerciseListViewModel =
-        viewModel(
-            factory =
-                remember(repository) {
-                    ExerciseListViewModelFactory(repository)
-                },
-        )
-    val exercises by viewModel.exerciseRows.collectAsState()
-    val listError by viewModel.listError.collectAsState()
-
-    ExercisesScreen(
-        exercises = exercises,
-        onCreateExercise = onCreateExercise,
-        onEditExercise = onEditExercise,
-        onOpenExerciseStats = onOpenExerciseStats,
-        onDeleteExercise = { exerciseId -> viewModel.deleteExercise(exerciseId) },
-        onClearListError = viewModel::clearListError,
-        listError = listError,
-        groupByCategory = groupByCategory,
-        modifier = modifier,
-    )
-}
-
-internal class ExerciseListViewModelFactory(
-    private val repository: ExerciseCreator,
-) : ViewModelProvider.Factory {
-    @Suppress("UNCHECKED_CAST")
-    override fun <T : ViewModel> create(modelClass: Class<T>): T {
-        if (modelClass.isAssignableFrom(ExerciseListViewModel::class.java)) {
-            return ExerciseListViewModel(repository = repository) as T
-        }
-
-        throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
-    }
-}
 
 @Composable
 @Suppress("LongParameterList")
@@ -107,6 +60,9 @@ fun ExercisesScreen(
     modifier: Modifier = Modifier,
     listError: String? = null,
     groupByCategory: Boolean = false,
+    onImportExercise: () -> Unit = {},
+    onExportExercise: (Long) -> Unit = {},
+    fileActionsEnabled: Boolean = true,
 ) {
     var pendingDelete by remember { mutableStateOf<ExerciseListItem?>(null) }
 
@@ -136,6 +92,8 @@ fun ExercisesScreen(
     if (exercises.isEmpty()) {
         ExerciseEmptyState(
             onCreateExercise = onCreateExercise,
+            onImportExercise = onImportExercise,
+            fileActionsEnabled = fileActionsEnabled,
             listError = listError,
             onClearListError = onClearListError,
             modifier = modifier,
@@ -147,6 +105,9 @@ fun ExercisesScreen(
             onEditExercise = onEditExercise,
             onOpenExerciseStats = onOpenExerciseStats,
             onRequestDelete = { exercise -> pendingDelete = exercise },
+            onImportExercise = onImportExercise,
+            onExportExercise = onExportExercise,
+            fileActionsEnabled = fileActionsEnabled,
             onClearListError = onClearListError,
             listError = listError,
             groupByCategory = groupByCategory,
@@ -158,6 +119,8 @@ fun ExercisesScreen(
 @Composable
 private fun ExerciseEmptyState(
     onCreateExercise: () -> Unit,
+    onImportExercise: () -> Unit,
+    fileActionsEnabled: Boolean,
     listError: String?,
     onClearListError: () -> Unit,
     modifier: Modifier = Modifier,
@@ -171,6 +134,11 @@ private fun ExerciseEmptyState(
         modifier = modifier.fillMaxSize(),
         errorMessage = listError,
         onDismissError = onClearListError,
+        secondaryAction = {
+            TextButton(onClick = onImportExercise, enabled = fileActionsEnabled) {
+                Text(text = "Import from JSON")
+            }
+        },
     )
 }
 
@@ -182,6 +150,9 @@ private fun ExerciseList(
     onEditExercise: (Long) -> Unit,
     onOpenExerciseStats: (Long) -> Unit,
     onRequestDelete: (ExerciseListItem) -> Unit,
+    onExportExercise: (Long) -> Unit,
+    fileActionsEnabled: Boolean,
+    onImportExercise: () -> Unit,
     onClearListError: () -> Unit,
     listError: String?,
     groupByCategory: Boolean,
@@ -228,8 +199,16 @@ private fun ExerciseList(
                     Text(text = "Create Exercise")
                 }
 
+                TextButton(
+                    onClick = onImportExercise,
+                    enabled = fileActionsEnabled,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(text = "Import from JSON")
+                }
+
                 listError?.let { error ->
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = error,
                             color = MaterialTheme.colorScheme.error,
@@ -268,6 +247,8 @@ private fun ExerciseList(
                         onEditExercise = onEditExercise,
                         onOpenExerciseStats = onOpenExerciseStats,
                         onRequestDelete = onRequestDelete,
+                        onExportExercise = onExportExercise,
+                        fileActionsEnabled = fileActionsEnabled,
                     )
             }
         }
@@ -342,6 +323,8 @@ private fun ExerciseListItemRow(
     onEditExercise: (Long) -> Unit,
     onOpenExerciseStats: (Long) -> Unit,
     onRequestDelete: (ExerciseListItem) -> Unit,
+    onExportExercise: (Long) -> Unit,
+    fileActionsEnabled: Boolean,
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -387,18 +370,13 @@ private fun ExerciseListItemRow(
                             contentDescription = "View stats for ${row.exercise.name}",
                         )
                     }
-                    IconButton(onClick = { onEditExercise(row.exercise.id) }) {
-                        Icon(
-                            imageVector = GymbroIcons.Edit,
-                            contentDescription = "Edit ${row.exercise.name}",
-                        )
-                    }
-                    IconButton(onClick = { onRequestDelete(row) }) {
-                        Icon(
-                            imageVector = GymbroIcons.Delete,
-                            contentDescription = "Delete ${row.exercise.name}",
-                        )
-                    }
+                    ExerciseRowMenu(
+                        name = row.exercise.name,
+                        onEdit = { onEditExercise(row.exercise.id) },
+                        onExport = { onExportExercise(row.exercise.id) },
+                        onDelete = { onRequestDelete(row) },
+                        exportEnabled = fileActionsEnabled,
+                    )
                 }
             },
             colors =
@@ -408,6 +386,46 @@ private fun ExerciseListItemRow(
                     supportingColor = GymbroListTextRole.Metadata.color(MaterialTheme.colorScheme),
                 ),
         )
+    }
+}
+
+@Composable
+private fun ExerciseRowMenu(
+    name: String,
+    onEdit: () -> Unit,
+    onExport: () -> Unit,
+    onDelete: () -> Unit,
+    exportEnabled: Boolean,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(imageVector = GymbroIcons.More, contentDescription = "Actions for $name")
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(text = "Edit") },
+                onClick = {
+                    expanded = false
+                    onEdit()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(text = "Export as JSON") },
+                enabled = exportEnabled,
+                onClick = {
+                    expanded = false
+                    onExport()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(text = "Delete") },
+                onClick = {
+                    expanded = false
+                    onDelete()
+                },
+            )
+        }
     }
 }
 

@@ -1,6 +1,7 @@
 package com.brokenpip3.gymbro.ui.screens
 
 import androidx.compose.runtime.Composable
+import com.brokenpip3.gymbro.backup.GymbroBackupStore
 import com.brokenpip3.gymbro.data.entities.ExerciseEntity
 import com.brokenpip3.gymbro.domain.TrackingMode
 import com.brokenpip3.gymbro.ui.screens.exercises.CreateExerciseScreen
@@ -39,9 +40,10 @@ private fun ExercisesScreenSignatureContract() {
 }
 
 @Composable
-private fun ExercisesRouteSignatureContract() {
+private fun ExercisesRouteSignatureContract(backupStore: GymbroBackupStore) {
     ExercisesRoute(
         repository = ContractExerciseRepository(),
+        backupStore = backupStore,
         onCreateExercise = {},
         onEditExercise = {},
     )

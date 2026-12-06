@@ -238,6 +238,7 @@ fun GymbroNavigation(
             val groupByCategory by exerciseListSettings.groupExercisesByCategory.collectAsState()
             ExercisesRoute(
                 repository = exerciseRepository,
+                backupStore = backupStore,
                 groupByCategory = groupByCategory,
                 onCreateExercise = { navController.navigate(CREATE_EXERCISE_ROUTE) },
                 onEditExercise = { exerciseId -> navController.navigate(editExerciseRoute(exerciseId)) },
