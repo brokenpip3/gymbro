@@ -100,6 +100,9 @@ fun EmptyState(
                 Text(text = actionLabel)
             }
         }
-        secondaryAction?.invoke()
+        if (secondaryAction != null) {
+            Spacer(modifier = Modifier.size(8.dp))
+            secondaryAction()
+        }
     }
 }
