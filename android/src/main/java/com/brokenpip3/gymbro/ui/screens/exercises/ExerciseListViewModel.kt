@@ -2,9 +2,11 @@ package com.brokenpip3.gymbro.ui.screens.exercises
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.brokenpip3.gymbro.backup.InvalidBackupException
 import com.brokenpip3.gymbro.data.entities.ExerciseEntity
 import com.brokenpip3.gymbro.data.entities.ExerciseUsage
 import com.brokenpip3.gymbro.domain.TrackingMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.Flow
@@ -50,6 +52,11 @@ interface ExerciseCreator {
     suspend fun deleteExercise(id: Long)
 }
 
+data class ExerciseFileTransfer(
+    val isBusy: Boolean = false,
+    val message: String? = null,
+)
+
 @Suppress("TooManyFunctions")
 class ExerciseListViewModel(
     private val repository: ExerciseCreator,
@@ -69,6 +76,38 @@ class ExerciseListViewModel(
 
     private val _listError = MutableStateFlow<String?>(null)
     val listError: StateFlow<String?> = _listError.asStateFlow()
+
+    private val _fileTransfer = MutableStateFlow(ExerciseFileTransfer())
+    val fileTransfer: StateFlow<ExerciseFileTransfer> = _fileTransfer.asStateFlow()
+
+    fun transferExerciseFile(
+        successMessage: String,
+        failureMessage: String,
+        transfer: suspend () -> Unit,
+    ) {
+        if (_fileTransfer.value.isBusy) return
+        _fileTransfer.value = ExerciseFileTransfer(isBusy = true)
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val message =
+                runCatching { transfer() }.fold(
+                    onSuccess = { successMessage },
+                    onFailure = { failure ->
+                        if (failure is CancellationException) {
+                            _fileTransfer.value = ExerciseFileTransfer()
+                            throw failure
+                        }
+                        (failure as? InvalidBackupException)?.message ?: failureMessage
+                    },
+                )
+            _fileTransfer.value = ExerciseFileTransfer(message = message)
+        }
+    }
+
+    fun clearFileTransferMessage(message: String) {
+        _fileTransfer.update { state ->
+            if (state.message == message) state.copy(message = null) else state
+        }
+    }
 
     init {
         scope.launch {

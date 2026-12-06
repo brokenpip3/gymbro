@@ -10,6 +10,15 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
 object GymbroIcons {
+    val More: ImageVector =
+        icon("More") {
+            path(fill = SolidColor(Color.Black)) {
+                roundRect(10f, 4f, 14f, 8f, 2f)
+                roundRect(10f, 10f, 14f, 14f, 2f)
+                roundRect(10f, 16f, 14f, 20f, 2f)
+            }
+        }
+
     val Back: ImageVector =
         icon("Back") {
             path(

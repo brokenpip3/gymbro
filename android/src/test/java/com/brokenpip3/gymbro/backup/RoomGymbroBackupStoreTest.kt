@@ -38,6 +38,23 @@ class RoomGymbroBackupStoreTest {
     }
 
     @Test
+    fun singleExerciseImportKeepsDuplicateAndAssignsNewLocalId() =
+        runTest {
+            val dao = database.exerciseDao()
+            val existingId = dao.insertExercise(exercise(id = 0, name = "Bench Press").copy(category = "Push"))
+            val duplicate = backupExercise(id = 100, name = " bench press ", category = "Chest")
+            val newExercise = backupExercise(id = 101, name = "Squat", category = "Legs")
+
+            store.importExerciseText(backupText(scope = "exercises", exercises = listOf(duplicate)))
+            store.importExerciseText(backupText(scope = "exercises", exercises = listOf(newExercise)))
+
+            val exercises = dao.getAllExercises()
+            assertEquals(2, exercises.size)
+            assertEquals("Push", dao.getExercise(existingId)?.category)
+            assertTrue(exercises.any { it.name == "Squat" && it.category == "Legs" && it.id != newExercise.id })
+        }
+
+    @Test
     fun mergeImportAddsExercisesWithFreshIdsAndRemapsScheduleRows() =
         runTest {
             database.exerciseDao().insertExercise(exercise(id = 0, name = "Bench Press"))

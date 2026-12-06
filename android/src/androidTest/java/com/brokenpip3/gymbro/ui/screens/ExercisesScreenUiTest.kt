@@ -20,6 +20,43 @@ class ExercisesScreenUiTest {
     val composeRule = createComposeRule()
 
     @Test
+    fun emptyExerciseListCanImportJson() {
+        var imports = 0
+        composeRule.setContent {
+            ExercisesScreen(
+                exercises = emptyList(),
+                onCreateExercise = {},
+                onEditExercise = {},
+                onDeleteExercise = {},
+                onImportExercise = { imports++ },
+            )
+        }
+
+        composeRule.onNodeWithText("Import from JSON").performClick()
+
+        assertEquals(1, imports)
+    }
+
+    @Test
+    fun exportActionUsesTheSelectedExerciseId() {
+        var exportedExerciseId: Long? = null
+        composeRule.setContent {
+            ExercisesScreen(
+                exercises = listOf(exerciseRow()),
+                onCreateExercise = {},
+                onEditExercise = {},
+                onDeleteExercise = {},
+                onExportExercise = { exportedExerciseId = it },
+            )
+        }
+
+        composeRule.onNodeWithContentDescription("Actions for Bench Press").performClick()
+        composeRule.onNodeWithText("Export as JSON").performClick()
+
+        assertEquals(7L, exportedExerciseId)
+    }
+
+    @Test
     fun exerciseRowExposesAccessibleEditAndDeleteActions() {
         composeRule.setContent {
             ExercisesScreen(
@@ -30,8 +67,9 @@ class ExercisesScreenUiTest {
             )
         }
 
-        composeRule.onNodeWithContentDescription("Edit Bench Press").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Delete Bench Press").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Actions for Bench Press").performClick()
+        composeRule.onNodeWithText("Edit").assertIsDisplayed()
+        composeRule.onNodeWithText("Delete").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("View stats for Bench Press").assertIsDisplayed()
     }
 
@@ -65,7 +103,8 @@ class ExercisesScreenUiTest {
             )
         }
 
-        composeRule.onNodeWithContentDescription("Edit Bench Press").performClick()
+        composeRule.onNodeWithContentDescription("Actions for Bench Press").performClick()
+        composeRule.onNodeWithText("Edit").performClick()
 
         assertEquals(7L, editedExerciseId)
     }
@@ -82,7 +121,8 @@ class ExercisesScreenUiTest {
             )
         }
 
-        composeRule.onNodeWithContentDescription("Delete Bench Press").performClick()
+        composeRule.onNodeWithContentDescription("Actions for Bench Press").performClick()
+        composeRule.onNodeWithText("Delete").performClick()
         composeRule.onNodeWithText("Delete exercise?").assertIsDisplayed()
         assertEquals(null, deletedExerciseId)
 

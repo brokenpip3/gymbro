@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 @Composable
+@Suppress("LongParameterList")
 fun EmptyState(
     icon: ImageVector,
     title: String,
@@ -32,6 +33,7 @@ fun EmptyState(
     modifier: Modifier = Modifier,
     errorMessage: String? = null,
     onDismissError: (() -> Unit)? = null,
+    secondaryAction: (@Composable () -> Unit)? = null,
 ) {
     Column(
         modifier =
@@ -98,5 +100,6 @@ fun EmptyState(
                 Text(text = actionLabel)
             }
         }
+        secondaryAction?.invoke()
     }
 }

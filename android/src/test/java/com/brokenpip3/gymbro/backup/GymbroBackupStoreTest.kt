@@ -13,6 +13,52 @@ import org.junit.Test
 
 class GymbroBackupStoreTest {
     @Test
+    fun singleExerciseExportCanBeImportedThroughEitherEntryPoint() =
+        runTest {
+            val original = oldExercise()
+            val source = sampleDataSource()
+            source.exercises = listOf(original, original.copy(id = original.id + 1, name = "Dips"))
+            val store = GymbroBackupStore(source)
+
+            val text = store.exportExerciseText(original.id)
+            val backup = GymbroBackupCodec.decode(text)
+            assertEquals("exercises", backup.scope)
+            assertEquals(listOf(original.id), backup.exercises.map { it.id })
+            assertTrue(backup.schedules.isEmpty())
+            assertTrue(backup.workoutRuns.isEmpty())
+
+            val singleTarget = FakeGymbroBackupDataSource()
+            GymbroBackupStore(singleTarget).importExerciseText(text)
+            val settingsTarget = FakeGymbroBackupDataSource()
+            GymbroBackupStore(settingsTarget).importText(text)
+
+            assertEquals(listOf(original), singleTarget.exercises)
+            assertEquals(listOf(original), settingsTarget.exercises)
+        }
+
+    @Test
+    fun singleExerciseImportRejectsOtherScopesAndInvalidFiles() =
+        runTest {
+            val store = GymbroBackupStore(sampleDataSource())
+            val exercise = GymbroBackupCodec.decode(store.exportText(BackupScope.EXERCISES)).exercises.first()
+            val valid = GymbroBackupCodec.decode(store.exportExerciseText(exercise.id))
+            val anotherExercise = exercise.copy(id = exercise.id + 1)
+            val invalidFiles =
+                listOf(
+                    "{",
+                    GymbroBackupCodec.encode(valid.copy(scope = "full")),
+                    GymbroBackupCodec.encode(valid.copy(schemaVersion = 2)),
+                    GymbroBackupCodec.encode(valid.copy(exercises = emptyList())),
+                    GymbroBackupCodec.encode(valid.copy(exercises = listOf(exercise, anotherExercise))),
+                )
+            for (file in invalidFiles) {
+                val failure = runCatching { store.importExerciseText(file) }.exceptionOrNull()
+                assertTrue(failure is InvalidBackupException)
+            }
+            assertTrue(runCatching { store.exportExerciseText(-1) }.exceptionOrNull() is InvalidBackupException)
+        }
+
+    @Test
     fun decodingLegacyBackupWithoutScopeDefaultsToFull() {
         val json =
             """{"schemaVersion":1,"exercises":[],"schedules":[],"scheduleExercises":[],""" +

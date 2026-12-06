@@ -16,9 +16,47 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ExerciseListViewModelTest {
+    @Test
+    fun fileTransferReportsFailureAndAllowsRetry() =
+        runTest {
+            val viewModel = ExerciseListViewModel(FakeExerciseRepository(), coroutineScope = backgroundScope)
+
+            viewModel.transferExerciseFile("Import complete", "Unable to import exercise") {
+                throw IOException()
+            }
+
+            assertEquals("Unable to import exercise", viewModel.fileTransfer.value.message)
+            assertFalse(viewModel.fileTransfer.value.isBusy)
+
+            viewModel.transferExerciseFile("Import complete", "Unable to import exercise") {}
+
+            assertEquals("Import complete", viewModel.fileTransfer.value.message)
+        }
+
+    @Test
+    fun fileTransferIgnoresAnotherRequestWhileBusy() =
+        runTest {
+            val viewModel = ExerciseListViewModel(FakeExerciseRepository(), coroutineScope = backgroundScope)
+            val pendingTransfer = CompletableDeferred<Unit>()
+            var secondTransferRan = false
+
+            viewModel.transferExerciseFile("Exercise exported", "Unable to export exercise") {
+                pendingTransfer.await()
+            }
+            viewModel.transferExerciseFile("Import complete", "Unable to import exercise") {
+                secondTransferRan = true
+            }
+
+            assertTrue(viewModel.fileTransfer.value.isBusy)
+            assertFalse(secondTransferRan)
+            pendingTransfer.complete(Unit)
+            assertEquals("Exercise exported", viewModel.fileTransfer.first { !it.isBusy }.message)
+        }
+
     @Test
     fun exerciseRowsIncludeSessionCountAndLastCompletedTime() =
         runTest {

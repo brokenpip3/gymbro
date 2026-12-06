@@ -35,6 +35,26 @@ class GymbroBackupStore(
                 .toBackup(scope),
         )
 
+    suspend fun exportExerciseText(id: Long): String {
+        val exercise = dataSource.readExercise(id) ?: throw InvalidBackupException("Exercise not found")
+        return GymbroBackupCodec.encode(
+            GymbroBackup(
+                schemaVersion = GymbroBackupCodec.SUPPORTED_SCHEMA_VERSION,
+                scope = BackupScope.EXERCISES.wireValue,
+                exercises = listOf(exercise.toBackup()),
+            ),
+        )
+    }
+
+    suspend fun importExerciseText(text: String) {
+        val backup = GymbroBackupCodec.decode(text)
+        if (backup.scope != BackupScope.EXERCISES.wireValue || backup.exercises.size != 1) {
+            throw InvalidBackupException("Choose a JSON file containing one exercise")
+        }
+        backup.validate(BackupScope.EXERCISES)
+        dataSource.merge(backup.toPartialData())
+    }
+
     suspend fun importText(text: String) {
         val backup = GymbroBackupCodec.decode(text)
         val scope =
@@ -60,6 +80,8 @@ data class GymbroBackupData(
 interface GymbroBackupDataSource {
     suspend fun readBackupData(): GymbroBackupData
 
+    suspend fun readExercise(id: Long): ExerciseEntity? = readBackupData().exercises.firstOrNull { it.id == id }
+
     suspend fun replaceAll(data: GymbroBackupData)
 
     suspend fun merge(data: GymbroBackupData)
@@ -68,6 +90,8 @@ interface GymbroBackupDataSource {
 class RoomGymbroBackupDataSource(
     private val database: GymbroDatabase,
 ) : GymbroBackupDataSource {
+    override suspend fun readExercise(id: Long): ExerciseEntity? = database.exerciseDao().getExercise(id)
+
     override suspend fun readBackupData(): GymbroBackupData {
         val exerciseDao = database.exerciseDao()
         val scheduleDao = database.scheduleDao()
