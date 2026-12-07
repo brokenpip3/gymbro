@@ -68,7 +68,10 @@ internal class ScheduleFileViewModel(
                         _state.update { it.copy(busy = false) }
                         throw failure
                     }
-                    ScheduleFileState(message = (failure as? InvalidBackupException)?.message ?: failureMessage)
+                    _state.value.copy(
+                        busy = false,
+                        message = (failure as? InvalidBackupException)?.message ?: failureMessage,
+                    )
                 }
         }
     }

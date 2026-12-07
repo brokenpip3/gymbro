@@ -13,6 +13,22 @@ import org.junit.Test
 
 class GymbroBackupStoreTest {
     @Test
+    fun schedulePreviewRejectsAnEmptySchedule() =
+        runTest {
+            val store = GymbroBackupStore(FakeGymbroBackupDataSource())
+            val json =
+                backupText(
+                    scope = "exercises_schedules",
+                    exercises = listOf(backupExercise(id = 1)),
+                    schedules = listOf(backupSchedule(id = 2)),
+                )
+
+            val failure = runCatching { store.previewScheduleImport(json) }.exceptionOrNull()
+
+            assertEquals("Schedules backup contains no schedule exercises", failure?.message)
+        }
+
+    @Test
     fun singleExerciseExportCanBeImportedThroughEitherEntryPoint() =
         runTest {
             val original = oldExercise()

@@ -90,8 +90,9 @@ fun SchedulesRoute(
             }
         }
 
-    LaunchedEffect(fileState.message) {
-        fileState.message?.let { message ->
+    val snackbarMessage = fileState.message.takeIf { fileState.preview == null }
+    LaunchedEffect(snackbarMessage) {
+        snackbarMessage?.let { message ->
             snackbar.showSnackbar(message)
             fileViewModel.clearMessage(message)
         }
@@ -102,6 +103,7 @@ fun SchedulesRoute(
             preview = preview,
             busy = fileState.busy,
             reviewChanged = fileState.reviewChanged,
+            errorMessage = fileState.message,
             onCancel = fileViewModel::cancelReview,
             onConfirm = { fileViewModel.confirm(backupStore::confirmScheduleImport) },
         )
@@ -136,12 +138,24 @@ internal fun ScheduleImportReview(
     preview: ScheduleImportPreview,
     busy: Boolean,
     reviewChanged: Boolean,
+    errorMessage: String?,
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text(text = "Import ${preview.scheduleName}?") },
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(text = "Import ${preview.scheduleName}?")
+                errorMessage?.let { message ->
+                    Text(
+                        text = message,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        },
         text = {
             LazyColumn(
                 modifier = Modifier.heightIn(max = 320.dp),
