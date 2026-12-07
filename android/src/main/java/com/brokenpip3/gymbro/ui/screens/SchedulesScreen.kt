@@ -16,8 +16,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -26,7 +24,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,62 +34,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewmodel.compose.viewModel
+import com.brokenpip3.gymbro.ui.components.DefinitionRowMenu
 import com.brokenpip3.gymbro.ui.components.EmptyState
 import com.brokenpip3.gymbro.ui.components.GymbroIcons
 import com.brokenpip3.gymbro.ui.components.GymbroListTextRole
 import com.brokenpip3.gymbro.ui.components.color
 import com.brokenpip3.gymbro.ui.rememberKeyboardDismissal
-import com.brokenpip3.gymbro.ui.screens.schedules.ScheduleCreator
 import com.brokenpip3.gymbro.ui.screens.schedules.ScheduleListItem
-import com.brokenpip3.gymbro.ui.screens.schedules.ScheduleListViewModel
-
-@Composable
-fun SchedulesRoute(
-    repository: ScheduleCreator,
-    onCreateSchedule: () -> Unit,
-    onOpenSchedule: (Long) -> Unit,
-    onEditSchedule: (Long) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val viewModel: ScheduleListViewModel =
-        viewModel(
-            factory =
-                remember(repository) {
-                    ScheduleListViewModelFactory(repository)
-                },
-        )
-    val scheduleRows by viewModel.scheduleRows.collectAsState()
-    val isLoading by viewModel.isLoading.collectAsState()
-    val listError by viewModel.listError.collectAsState()
-
-    SchedulesScreen(
-        schedules = scheduleRows,
-        onCreateSchedule = onCreateSchedule,
-        onOpenSchedule = onOpenSchedule,
-        onEditSchedule = onEditSchedule,
-        onDeleteSchedule = viewModel::deleteSchedule,
-        onClearListError = viewModel::clearListError,
-        isLoading = isLoading,
-        listError = listError,
-        modifier = modifier,
-    )
-}
-
-internal class ScheduleListViewModelFactory(
-    private val repository: ScheduleCreator,
-) : ViewModelProvider.Factory {
-    @Suppress("UNCHECKED_CAST")
-    override fun <T : ViewModel> create(modelClass: Class<T>): T {
-        if (modelClass.isAssignableFrom(ScheduleListViewModel::class.java)) {
-            return ScheduleListViewModel(repository = repository) as T
-        }
-
-        throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
-    }
-}
 
 @Composable
 @Suppress("LongParameterList")
@@ -106,6 +54,9 @@ fun SchedulesScreen(
     isLoading: Boolean = false,
     modifier: Modifier = Modifier,
     listError: String? = null,
+    onImportSchedule: () -> Unit = {},
+    onExportSchedule: (Long) -> Unit = {},
+    fileActionsEnabled: Boolean = true,
 ) {
     var pendingDelete by remember { mutableStateOf<ScheduleListItem?>(null) }
 
@@ -159,6 +110,8 @@ fun SchedulesScreen(
     } else if (schedules.isEmpty()) {
         ScheduleEmptyState(
             onCreateSchedule = onCreateSchedule,
+            onImportSchedule = onImportSchedule,
+            fileActionsEnabled = fileActionsEnabled,
             listError = listError,
             onClearListError = onClearListError,
             modifier = modifier,
@@ -170,6 +123,9 @@ fun SchedulesScreen(
             onOpenSchedule = onOpenSchedule,
             onEditSchedule = onEditSchedule,
             onRequestDelete = { schedule -> pendingDelete = schedule },
+            onImportSchedule = onImportSchedule,
+            onExportSchedule = onExportSchedule,
+            fileActionsEnabled = fileActionsEnabled,
             onClearListError = onClearListError,
             listError = listError,
             modifier = modifier,
@@ -190,6 +146,8 @@ private fun ScheduleLoadingState(modifier: Modifier = Modifier) {
 @Composable
 private fun ScheduleEmptyState(
     onCreateSchedule: () -> Unit,
+    onImportSchedule: () -> Unit,
+    fileActionsEnabled: Boolean,
     listError: String?,
     onClearListError: () -> Unit,
     modifier: Modifier = Modifier,
@@ -203,16 +161,25 @@ private fun ScheduleEmptyState(
         modifier = modifier.fillMaxSize(),
         errorMessage = listError,
         onDismissError = onClearListError,
+        secondaryAction = {
+            TextButton(onClick = onImportSchedule, enabled = fileActionsEnabled) {
+                Text(text = "Import from JSON")
+            }
+        },
     )
 }
 
 @Composable
+@Suppress("LongParameterList")
 private fun ScheduleList(
     schedules: List<ScheduleListItem>,
     onCreateSchedule: () -> Unit,
     onOpenSchedule: (Long) -> Unit,
     onEditSchedule: (Long) -> Unit,
     onRequestDelete: (ScheduleListItem) -> Unit,
+    onExportSchedule: (Long) -> Unit,
+    fileActionsEnabled: Boolean,
+    onImportSchedule: () -> Unit,
     onClearListError: () -> Unit,
     listError: String?,
     modifier: Modifier = Modifier,
@@ -257,6 +224,14 @@ private fun ScheduleList(
                     Text(text = "Create Schedule")
                 }
 
+                TextButton(
+                    onClick = onImportSchedule,
+                    enabled = fileActionsEnabled,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(text = "Import from JSON")
+                }
+
                 if (visibleSchedules.isEmpty()) {
                     Text(
                         text = "No schedules match your search.",
@@ -288,6 +263,8 @@ private fun ScheduleList(
                 onOpenSchedule = onOpenSchedule,
                 onEditSchedule = onEditSchedule,
                 onRequestDelete = onRequestDelete,
+                onExportSchedule = onExportSchedule,
+                fileActionsEnabled = fileActionsEnabled,
             )
         }
     }
@@ -299,6 +276,8 @@ private fun ScheduleListRow(
     onOpenSchedule: (Long) -> Unit,
     onEditSchedule: (Long) -> Unit,
     onRequestDelete: (ScheduleListItem) -> Unit,
+    onExportSchedule: (Long) -> Unit,
+    fileActionsEnabled: Boolean,
 ) {
     Surface(
         modifier =
@@ -320,20 +299,15 @@ private fun ScheduleListRow(
             },
             supportingContent = { ScheduleRowSupportingText(row) },
             trailingContent = {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    IconButton(onClick = { onEditSchedule(row.schedule.id) }) {
-                        Icon(
-                            imageVector = GymbroIcons.Edit,
-                            contentDescription = "Edit ${row.schedule.name}",
-                        )
-                    }
-                    IconButton(onClick = { onRequestDelete(row) }) {
-                        Icon(
-                            imageVector = GymbroIcons.Delete,
-                            contentDescription = "Delete ${row.schedule.name}",
-                        )
-                    }
-                }
+                DefinitionRowMenu(
+                    name = row.schedule.name,
+                    onEdit = { onEditSchedule(row.schedule.id) },
+                    onExport = { onExportSchedule(row.schedule.id) },
+                    onDelete = { onRequestDelete(row) },
+                    exportEnabled = fileActionsEnabled && row.exerciseCount > 0,
+                    exportUnavailableMessage =
+                        "Add an exercise to export this schedule".takeIf { row.exerciseCount == 0 },
+                )
             },
             colors =
                 ListItemDefaults.colors(

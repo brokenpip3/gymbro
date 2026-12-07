@@ -38,6 +38,97 @@ class RoomGymbroBackupStoreTest {
     }
 
     @Test
+    fun scheduleNameCreatedAfterPreviewStopsImportBeforeCreatingExercises() =
+        runTest {
+            val json =
+                backupText(
+                    scope = "exercises_schedules",
+                    exercises = listOf(backupExercise(id = 10, name = "Squat")),
+                    schedules = listOf(backupSchedule(id = 20, name = "Leg Day")),
+                    scheduleExercises =
+                        listOf(backupScheduleExercise(id = 30, scheduleId = 20, exerciseId = 10, sortOrder = 0)),
+                )
+            val preview = store.previewScheduleImport(json)
+            database.scheduleDao().insertSchedule(schedule(id = 0, name = " leg day "))
+
+            val failure =
+                runCatching { store.confirmScheduleImport(preview) }
+                    .exceptionOrNull()
+
+            assertTrue(failure is InvalidBackupException)
+            assertTrue(database.exerciseDao().getAllExercises().isEmpty())
+            assertTrue(database.scheduleDao().getAllScheduleExercises().isEmpty())
+        }
+
+    @Test
+    fun changingAnExerciseMatchRequiresAnotherConfirmation() =
+        runTest {
+            val json =
+                backupText(
+                    scope = "exercises_schedules",
+                    exercises = listOf(backupExercise(id = 10, name = "Bench Press")),
+                    schedules = listOf(backupSchedule(id = 20, name = "Push Day")),
+                    scheduleExercises =
+                        listOf(backupScheduleExercise(id = 30, scheduleId = 20, exerciseId = 10, sortOrder = 0)),
+                )
+            val preview = store.previewScheduleImport(json)
+            assertEquals(null, preview.exercises.single().localId)
+
+            val exerciseId = database.exerciseDao().insertExercise(exercise(id = 0, name = "Bench Press"))
+            val result = store.confirmScheduleImport(preview) as ScheduleImportResult.ReviewAgain
+
+            val match = result.preview.exercises.single()
+            assertEquals(exerciseId, match.localId)
+            assertTrue(database.scheduleDao().getAllSchedules().isEmpty())
+            assertEquals(ScheduleImportResult.Imported, store.confirmScheduleImport(result.preview))
+            assertEquals(1, database.exerciseDao().getAllExercises().size)
+        }
+
+    @Test
+    fun schedulePreviewLinksAndCreatesAndRejectsRepeatImport() =
+        runTest {
+            val existingId = database.exerciseDao().insertExercise(exercise(id = 0, name = "Bench Press"))
+            val repeatedRow =
+                backupScheduleExercise(id = 32, scheduleId = 20, exerciseId = 10, sortOrder = 2)
+                    .copy(targetSets = 3, targetReps = 8, targetWeight = 60.0)
+            val json =
+                backupText(
+                    scope = "exercises_schedules",
+                    exercises =
+                        listOf(
+                            backupExercise(id = 10, name = " bench press "),
+                            backupExercise(id = 11, name = "Squat"),
+                        ),
+                    schedules = listOf(backupSchedule(id = 20, name = "Push Day")),
+                    scheduleExercises =
+                        listOf(
+                            backupScheduleExercise(id = 30, scheduleId = 20, exerciseId = 10, sortOrder = 0),
+                            backupScheduleExercise(id = 31, scheduleId = 20, exerciseId = 11, sortOrder = 1),
+                            repeatedRow,
+                        ),
+                )
+
+            val preview = store.previewScheduleImport(json)
+            assertEquals(listOf(existingId, null), preview.exercises.map { it.localId })
+            assertTrue(database.scheduleDao().getAllSchedules().isEmpty())
+            assertEquals(ScheduleImportResult.Imported, store.confirmScheduleImport(preview))
+
+            val schedule = database.scheduleDao().getAllSchedules().single()
+            val exported = GymbroBackupCodec.decode(store.exportScheduleText(schedule.id))
+            assertEquals(listOf("Bench Press", "Squat"), exported.exercises.map { it.name })
+            assertEquals(listOf(0, 1, 2), exported.scheduleExercises.map { it.sortOrder })
+            val first = exported.scheduleExercises.first()
+            val last = exported.scheduleExercises.last()
+            assertEquals(first.exerciseId, last.exerciseId)
+            val expected = repeatedRow.copy(id = last.id, scheduleId = last.scheduleId, exerciseId = last.exerciseId)
+            assertEquals(expected, last)
+            val repeated =
+                runCatching { store.previewScheduleImport(json) }
+                    .exceptionOrNull()
+            assertTrue(repeated is InvalidBackupException)
+        }
+
+    @Test
     fun singleExerciseImportKeepsDuplicateAndAssignsNewLocalId() =
         runTest {
             val dao = database.exerciseDao()

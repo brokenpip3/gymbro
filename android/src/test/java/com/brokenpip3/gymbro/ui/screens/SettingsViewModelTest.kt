@@ -9,6 +9,8 @@ import com.brokenpip3.gymbro.backup.GymbroBackupDataSource
 import com.brokenpip3.gymbro.backup.GymbroBackupFileStore
 import com.brokenpip3.gymbro.backup.GymbroBackupStore
 import com.brokenpip3.gymbro.backup.InvalidBackupException
+import com.brokenpip3.gymbro.backup.ScheduleImportPreview
+import com.brokenpip3.gymbro.backup.ScheduleImportResult
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -242,6 +244,14 @@ private class FakeSettingsBackupDataSource(
 ) : GymbroBackupDataSource {
     var replacedData: GymbroBackupData? = null
     var mergedData: GymbroBackupData? = null
+
+    override suspend fun readScheduleBackup(id: Long): GymbroBackup = error("Schedule export is unsupported")
+
+    override suspend fun previewScheduleImport(backup: GymbroBackup): ScheduleImportPreview =
+        error("Schedule preview is outside this fake's scope")
+
+    override suspend fun confirmScheduleImport(preview: ScheduleImportPreview): ScheduleImportResult =
+        error("Schedule import is outside this fake's scope")
 
     override suspend fun readBackupData(): GymbroBackupData = data
 

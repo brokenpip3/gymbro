@@ -696,6 +696,14 @@ private class FakeGymbroBackupDataSource(
 ) : GymbroBackupDataSource {
     val transactionDeleteOrder = mutableListOf<String>()
 
+    override suspend fun readScheduleBackup(id: Long): GymbroBackup = error("Schedule export is unsupported")
+
+    override suspend fun previewScheduleImport(backup: GymbroBackup): ScheduleImportPreview =
+        error("Schedule preview is outside this fake's scope")
+
+    override suspend fun confirmScheduleImport(preview: ScheduleImportPreview): ScheduleImportResult =
+        error("Schedule import is outside this fake's scope")
+
     override suspend fun readBackupData(): GymbroBackupData =
         GymbroBackupData(
             exercises = exercises,
