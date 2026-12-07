@@ -1,7 +1,6 @@
 package com.brokenpip3.gymbro.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,8 +13,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -38,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import com.brokenpip3.gymbro.data.entities.ExerciseEntity
 import com.brokenpip3.gymbro.domain.TrackingMode
 import com.brokenpip3.gymbro.ui.components.CategoryChip
+import com.brokenpip3.gymbro.ui.components.DefinitionRowMenu
 import com.brokenpip3.gymbro.ui.components.EmptyState
 import com.brokenpip3.gymbro.ui.components.GymbroIcons
 import com.brokenpip3.gymbro.ui.components.GymbroListTextRole
@@ -370,7 +368,7 @@ private fun ExerciseListItemRow(
                             contentDescription = "View stats for ${row.exercise.name}",
                         )
                     }
-                    ExerciseRowMenu(
+                    DefinitionRowMenu(
                         name = row.exercise.name,
                         onEdit = { onEditExercise(row.exercise.id) },
                         onExport = { onExportExercise(row.exercise.id) },
@@ -386,46 +384,6 @@ private fun ExerciseListItemRow(
                     supportingColor = GymbroListTextRole.Metadata.color(MaterialTheme.colorScheme),
                 ),
         )
-    }
-}
-
-@Composable
-private fun ExerciseRowMenu(
-    name: String,
-    onEdit: () -> Unit,
-    onExport: () -> Unit,
-    onDelete: () -> Unit,
-    exportEnabled: Boolean,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { expanded = true }) {
-            Icon(imageVector = GymbroIcons.More, contentDescription = "Actions for $name")
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = { Text(text = "Edit") },
-                onClick = {
-                    expanded = false
-                    onEdit()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(text = "Export as JSON") },
-                enabled = exportEnabled,
-                onClick = {
-                    expanded = false
-                    onExport()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(text = "Delete") },
-                onClick = {
-                    expanded = false
-                    onDelete()
-                },
-            )
-        }
     }
 }
 

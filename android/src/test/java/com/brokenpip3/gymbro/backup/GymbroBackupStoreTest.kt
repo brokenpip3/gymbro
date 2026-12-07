@@ -13,6 +13,22 @@ import org.junit.Test
 
 class GymbroBackupStoreTest {
     @Test
+    fun schedulePreviewRejectsAnEmptySchedule() =
+        runTest {
+            val store = GymbroBackupStore(FakeGymbroBackupDataSource())
+            val json =
+                backupText(
+                    scope = "exercises_schedules",
+                    exercises = listOf(backupExercise(id = 1)),
+                    schedules = listOf(backupSchedule(id = 2)),
+                )
+
+            val failure = runCatching { store.previewScheduleImport(json) }.exceptionOrNull()
+
+            assertEquals("Schedules backup contains no schedule exercises", failure?.message)
+        }
+
+    @Test
     fun singleExerciseExportCanBeImportedThroughEitherEntryPoint() =
         runTest {
             val original = oldExercise()
@@ -695,6 +711,14 @@ private class FakeGymbroBackupDataSource(
     var setResults: List<SetResultEntity> = emptyList(),
 ) : GymbroBackupDataSource {
     val transactionDeleteOrder = mutableListOf<String>()
+
+    override suspend fun readScheduleBackup(id: Long): GymbroBackup = error("Schedule export is unsupported")
+
+    override suspend fun previewScheduleImport(backup: GymbroBackup): ScheduleImportPreview =
+        error("Schedule preview is outside this fake's scope")
+
+    override suspend fun confirmScheduleImport(preview: ScheduleImportPreview): ScheduleImportResult =
+        error("Schedule import is outside this fake's scope")
 
     override suspend fun readBackupData(): GymbroBackupData =
         GymbroBackupData(

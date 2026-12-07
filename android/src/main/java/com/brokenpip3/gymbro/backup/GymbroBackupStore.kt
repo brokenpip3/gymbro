@@ -55,6 +55,26 @@ class GymbroBackupStore(
         dataSource.merge(backup.toPartialData())
     }
 
+    suspend fun exportScheduleText(id: Long): String {
+        val backup = dataSource.readScheduleBackup(id)
+        backup.validate(BackupScope.EXERCISES_SCHEDULES)
+        return GymbroBackupCodec.encode(backup)
+    }
+
+    suspend fun previewScheduleImport(text: String): ScheduleImportPreview {
+        val backup = GymbroBackupCodec.decode(text)
+        if (backup.scope != BackupScope.EXERCISES_SCHEDULES.wireValue || backup.schedules.size != 1) {
+            throw InvalidBackupException("Choose a JSON file containing one schedule")
+        }
+        backup.validate(BackupScope.EXERCISES_SCHEDULES)
+        if (backup.exercises.map { it.id }.toSet() != backup.scheduleExercises.map { it.exerciseId }.toSet()) {
+            throw InvalidBackupException("The file contains exercises outside this schedule")
+        }
+        return dataSource.previewScheduleImport(backup)
+    }
+
+    suspend fun confirmScheduleImport(preview: ScheduleImportPreview) = dataSource.confirmScheduleImport(preview)
+
     suspend fun importText(text: String) {
         val backup = GymbroBackupCodec.decode(text)
         val scope =
@@ -82,6 +102,12 @@ interface GymbroBackupDataSource {
 
     suspend fun readExercise(id: Long): ExerciseEntity? = readBackupData().exercises.firstOrNull { it.id == id }
 
+    suspend fun readScheduleBackup(id: Long): GymbroBackup
+
+    suspend fun previewScheduleImport(backup: GymbroBackup): ScheduleImportPreview
+
+    suspend fun confirmScheduleImport(preview: ScheduleImportPreview): ScheduleImportResult
+
     suspend fun replaceAll(data: GymbroBackupData)
 
     suspend fun merge(data: GymbroBackupData)
@@ -105,6 +131,40 @@ class RoomGymbroBackupDataSource(
             setResults = workoutRunDao.getAllSetResults(),
         )
     }
+
+    override suspend fun readScheduleBackup(id: Long): GymbroBackup =
+        database.withTransaction {
+            val dao = database.scheduleDao()
+            val schedule = dao.getSchedule(id) ?: throw InvalidBackupException("Schedule not found")
+            val rows = dao.getScheduleExercises(id)
+            if (rows.isEmpty()) throw InvalidBackupException("Add an exercise to export this schedule")
+            val exercises =
+                rows.map { it.exerciseId }.distinct().map { exerciseId ->
+                    database.exerciseDao().getExercise(exerciseId)?.toBackup()
+                        ?: throw InvalidBackupException("A scheduled exercise was not found")
+                }
+            GymbroBackup(
+                schemaVersion = GymbroBackupCodec.SUPPORTED_SCHEMA_VERSION,
+                scope = BackupScope.EXERCISES_SCHEDULES.wireValue,
+                exercises = exercises,
+                schedules = listOf(schedule.toBackup()),
+                scheduleExercises = rows.map { it.toBackup() },
+            )
+        }
+
+    override suspend fun previewScheduleImport(backup: GymbroBackup): ScheduleImportPreview =
+        database.withTransaction { database.buildSchedulePreview(backup) }
+
+    override suspend fun confirmScheduleImport(preview: ScheduleImportPreview): ScheduleImportResult =
+        database.withTransaction {
+            val latest = database.buildSchedulePreview(preview.backup)
+            if (latest.exercises != preview.exercises) {
+                ScheduleImportResult.ReviewAgain(latest)
+            } else {
+                database.mergePartial(preview.backup.toPartialData())
+                ScheduleImportResult.Imported
+            }
+        }
 
     override suspend fun merge(data: GymbroBackupData) {
         database.withTransaction {
@@ -135,6 +195,31 @@ class RoomGymbroBackupDataSource(
     }
 }
 
+private fun exerciseMatchKey(
+    name: String,
+    trackingMode: String,
+): Pair<String, String> = name.trim().lowercase() to trackingMode
+
+private fun List<ExerciseEntity>.byExerciseMatchKey(): Map<Pair<String, String>, ExerciseEntity> =
+    associateBy { exerciseMatchKey(it.name, it.trackingMode) }
+
+private suspend fun GymbroDatabase.buildSchedulePreview(backup: GymbroBackup): ScheduleImportPreview {
+    val schedule = backup.schedules.single()
+    if (scheduleDao().getAllSchedules().any { it.name.trim().lowercase() == schedule.name.trim().lowercase() }) {
+        throw InvalidBackupException("A schedule named ${schedule.name} already exists")
+    }
+
+    val localExercises = exerciseDao().getAllExercises().byExerciseMatchKey()
+    val bundledExercises = backup.exercises.associateBy { it.id }
+    val matches =
+        backup.scheduleExercises.sortedBy { it.sortOrder }.map { it.exerciseId }.distinct().map { id ->
+            val exercise = bundledExercises.getValue(id)
+            val local = localExercises[exerciseMatchKey(exercise.name, exercise.trackingMode)]
+            ScheduleExerciseImportMatch(exercise.name, exercise.trackingMode, local?.id, local?.name)
+        }
+    return ScheduleImportPreview(backup, matches)
+}
+
 private suspend fun GymbroDatabase.mergePartial(data: GymbroBackupData) {
     val exerciseDao = exerciseDao()
     val scheduleDao = scheduleDao()
@@ -142,10 +227,10 @@ private suspend fun GymbroDatabase.mergePartial(data: GymbroBackupData) {
     val existingExercises = exerciseDao.getAllExercises()
     val exerciseIdByFileId = mutableMapOf<Long, Long>()
     val exerciseIdByKey =
-        existingExercises.associateBy { it.name.trim().lowercase() to it.trackingMode }
+        existingExercises.byExerciseMatchKey()
 
     data.exercises.forEach { exercise ->
-        val duplicateId = exerciseIdByKey[exercise.name.trim().lowercase() to exercise.trackingMode]?.id
+        val duplicateId = exerciseIdByKey[exerciseMatchKey(exercise.name, exercise.trackingMode)]?.id
         exerciseIdByFileId[exercise.id] =
             duplicateId ?: exerciseDao.insertExercise(exercise.copy(id = 0))
     }

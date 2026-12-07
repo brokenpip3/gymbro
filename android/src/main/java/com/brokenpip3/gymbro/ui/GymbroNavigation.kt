@@ -151,6 +151,7 @@ fun GymbroNavigation(
         composable(GymbroDestination.Schedules.route) {
             SchedulesRoute(
                 repository = scheduleRepository,
+                backupStore = backupStore,
                 onCreateSchedule = { navController.navigate(CREATE_SCHEDULE_ROUTE) },
                 onOpenSchedule = { scheduleId ->
                     navController.navigate(scheduleDetailRoute(scheduleId))
