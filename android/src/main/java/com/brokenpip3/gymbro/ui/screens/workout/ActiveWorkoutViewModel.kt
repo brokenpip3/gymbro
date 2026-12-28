@@ -578,7 +578,9 @@ class ActiveWorkoutViewModel(
     fun updateSetCompletion(
         setId: Long,
         isCompleted: Boolean,
+        onCompleted: (Long) -> Unit = {},
     ) {
+        val runId = _uiState.value.activeWorkout?.runId
         val validationError = validateSetCompletion(_uiState.value, setId, isCompleted)
         if (validationError != null) {
             _uiState.update { state ->
@@ -594,6 +596,10 @@ class ActiveWorkoutViewModel(
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             runCatching {
                 source.updateSetCompletion(setId = setId, isCompleted = isCompleted)
+            }.onSuccess {
+                if (isCompleted && runId != null && _uiState.value.activeWorkout?.runId == runId) {
+                    onCompleted(runId)
+                }
             }.onFailure {
                 _uiState.update { state ->
                     state.copy(errorMessage = "Unable to update completion")

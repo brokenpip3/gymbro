@@ -312,12 +312,25 @@ private fun TimedSetControls(
 }
 
 @Composable
+internal fun LockedSetActions(exerciseResultId: Long) {
+    SetActionButtons(
+        exerciseResultId = exerciseResultId,
+        canCopyPrevious = false,
+        addLabel = "Add set",
+        onAdd = {},
+        onCopyPrevious = {},
+        canAdd = false,
+    )
+}
+
+@Composable
 private fun SetActionButtons(
     exerciseResultId: Long,
     canCopyPrevious: Boolean,
     addLabel: String,
     onAdd: () -> Unit,
     onCopyPrevious: () -> Unit,
+    canAdd: Boolean = true,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -332,6 +345,7 @@ private fun SetActionButtons(
         }
         Button(
             onClick = onAdd,
+            enabled = canAdd,
             modifier = Modifier.weight(1f).testTag("workout-done-$exerciseResultId"),
         ) {
             Text(text = addLabel)

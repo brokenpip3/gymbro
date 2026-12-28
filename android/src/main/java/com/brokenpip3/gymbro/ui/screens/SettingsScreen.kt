@@ -54,6 +54,7 @@ import com.brokenpip3.gymbro.backup.GymbroBackupStore
 import com.brokenpip3.gymbro.backup.InvalidBackupException
 import com.brokenpip3.gymbro.data.demo.DemoDataSeeder
 import com.brokenpip3.gymbro.ui.settings.ExerciseListSettings
+import com.brokenpip3.gymbro.ui.settings.WorkoutPreferences
 import com.brokenpip3.gymbro.ui.theme.ThemeMode
 import com.brokenpip3.gymbro.ui.theme.ThemePalette
 import com.brokenpip3.gymbro.ui.theme.ThemeSettings
@@ -279,6 +280,7 @@ fun SettingsRoute(
     val themePalette by themeSettings.themePalette.collectAsState()
     val groupByCategory by exerciseListSettings.groupExercisesByCategory.collectAsState()
     val keepScreenOnDuringWorkouts by exerciseListSettings.keepScreenOnDuringWorkouts.collectAsState()
+    val workoutPreferences by exerciseListSettings.workoutPreferences.collectAsState()
 
     val exportFileLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -299,6 +301,8 @@ fun SettingsRoute(
         onGroupByCategoryChange = exerciseListSettings::setGroupExercisesByCategory,
         keepScreenOnDuringWorkouts = keepScreenOnDuringWorkouts,
         onKeepScreenOnDuringWorkoutsChange = exerciseListSettings::setKeepScreenOnDuringWorkouts,
+        workoutPreferences = workoutPreferences,
+        onWorkoutPreferencesChange = exerciseListSettings::setWorkoutPreferences,
         onRequestHistoryReset = viewModel::requestHistoryReset,
         onDismissHistoryReset = viewModel::dismissHistoryReset,
         onConfirmHistoryReset = viewModel::confirmHistoryReset,
@@ -335,6 +339,8 @@ fun SettingsScreen(
     onRequestHistoryReset: () -> Unit = {},
     onDismissHistoryReset: () -> Unit = {},
     onConfirmHistoryReset: () -> Unit = {},
+    workoutPreferences: WorkoutPreferences = WorkoutPreferences(),
+    onWorkoutPreferencesChange: (WorkoutPreferences) -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -344,23 +350,7 @@ fun SettingsScreen(
 
     HistoryResetConfirmation(state.isHistoryResetConfirmationVisible, onConfirmHistoryReset, onDismissHistoryReset)
 
-    if (state.isFileImportConfirmationVisible) {
-        AlertDialog(
-            onDismissRequest = onDismissFileImportConfirmation,
-            title = { Text(text = "Replace local data?") },
-            text = { Text(text = "Importing this backup will replace all local Gymbro data.") },
-            confirmButton = {
-                TextButton(onClick = onConfirmFileImport) {
-                    Text(text = "Import")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismissFileImportConfirmation) {
-                    Text(text = "Cancel")
-                }
-            },
-        )
-    }
+    FileImportConfirmation(state.isFileImportConfirmationVisible, onDismissFileImportConfirmation, onConfirmFileImport)
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -382,9 +372,12 @@ fun SettingsScreen(
                 themePalette = themePalette,
                 onThemePaletteSelected = onThemePaletteSelected,
             )
+            SettingsSectionTitle(text = "Workout")
             SettingsWorkoutSection(
                 keepScreenOnDuringWorkouts = keepScreenOnDuringWorkouts,
                 onKeepScreenOnDuringWorkoutsChange = onKeepScreenOnDuringWorkoutsChange,
+                workoutPreferences = workoutPreferences,
+                onWorkoutPreferencesChange = onWorkoutPreferencesChange,
             )
             SettingsExercisesSection(
                 groupByCategory = groupByCategory,
@@ -438,36 +431,26 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsWorkoutSection(
-    keepScreenOnDuringWorkouts: Boolean,
-    onKeepScreenOnDuringWorkoutsChange: (Boolean) -> Unit,
+private fun FileImportConfirmation(
+    visible: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
 ) {
-    SettingsSectionTitle(text = "Workout")
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
-            Text(
-                text = "Keep screen on during workouts",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Text(
-                text =
-                    if (keepScreenOnDuringWorkouts) {
-                        "Screen stays on during workouts"
-                    } else {
-                        "Allow the screen to turn off normally"
-                    },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Switch(
-            checked = keepScreenOnDuringWorkouts,
-            onCheckedChange = onKeepScreenOnDuringWorkoutsChange,
-            modifier = Modifier.testTag("keep-screen-on-workouts"),
+    if (visible) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(text = "Replace local data?") },
+            text = { Text(text = "Importing this backup will replace all local Gymbro data.") },
+            confirmButton = {
+                TextButton(onClick = onConfirm) {
+                    Text(text = "Import")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss) {
+                    Text(text = "Cancel")
+                }
+            },
         )
     }
 }

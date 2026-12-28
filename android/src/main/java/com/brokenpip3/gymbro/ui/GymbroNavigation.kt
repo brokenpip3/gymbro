@@ -141,8 +141,10 @@ fun GymbroNavigation(
     themeSettings: ThemeSettings,
     exerciseListSettings: ExerciseListSettings,
     modifier: Modifier = Modifier,
+    onSetCompleted: (Long) -> Unit = {},
 ) {
     val keepScreenOnDuringWorkouts by exerciseListSettings.keepScreenOnDuringWorkouts.collectAsState()
+    val workoutPreferences by exerciseListSettings.workoutPreferences.collectAsState()
     NavHost(
         navController = navController,
         startDestination = GymbroDestination.Schedules.route,
@@ -282,6 +284,8 @@ fun GymbroNavigation(
             WorkoutRoute(
                 repository = activeWorkoutSource,
                 keepScreenOnDuringWorkouts = keepScreenOnDuringWorkouts,
+                exerciseLockEnabled = workoutPreferences.exerciseLockEnabled,
+                onSetCompleted = onSetCompleted,
                 onWorkoutFinished = {
                     navController.returnToSchedules()
                 },

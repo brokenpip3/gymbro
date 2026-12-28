@@ -464,16 +464,26 @@ class ActiveWorkoutViewModelTest {
     @Test
     fun toggleSetCompletionDelegatesToSource() =
         runTest {
-            val source = FakeActiveWorkoutSource()
+            val run = workoutRun(id = 7L, scheduleNameSnapshot = "Leg Day", startedAt = 0L)
+            val source = FakeActiveWorkoutSource(activeWorkoutRun = run)
             val viewModel =
                 ActiveWorkoutViewModel(
                     source = source,
                     coroutineScope = viewModelScope(),
                 )
 
-            viewModel.updateSetCompletion(setId = 20L, isCompleted = true)
+            advanceUntilIdle()
+            val completedRuns = mutableListOf<Long>()
+
+            viewModel.updateSetCompletion(setId = 20L, isCompleted = true, onCompleted = { completedRuns.add(it) })
+            advanceUntilIdle()
 
             assertEquals(20L to true, source.updatedCompletion)
+            assertEquals(listOf(run.id), completedRuns)
+
+            viewModel.updateSetCompletion(setId = 20L, isCompleted = false, onCompleted = { completedRuns.add(it) })
+            advanceUntilIdle()
+            assertEquals(listOf(run.id), completedRuns)
         }
 
     @Test

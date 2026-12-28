@@ -10,6 +10,31 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
 object GymbroIcons {
+    val Lock: ImageVector = padlock("Lock", closed = true)
+    val LockOpen: ImageVector = padlock("LockOpen", closed = false)
+
+    private fun padlock(
+        name: String,
+        closed: Boolean,
+    ): ImageVector =
+        icon(name) {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+                fill = null,
+            ) {
+                roundRect(5f, 10f, 19f, 21f, 2f)
+                moveTo(8f, 10f)
+                verticalLineTo(7f)
+                curveTo(8f, 2f, 16f, 2f, 16f, 7f)
+                if (closed) verticalLineTo(10f)
+                moveTo(12f, 14f)
+                verticalLineTo(17f)
+            }
+        }
+
     val More: ImageVector =
         icon("More") {
             path(fill = SolidColor(Color.Black)) {
