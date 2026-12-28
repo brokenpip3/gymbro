@@ -33,6 +33,8 @@ import com.brokenpip3.gymbro.data.entities.WorkoutRunEntity
 import com.brokenpip3.gymbro.ui.components.GymbroIcons
 import com.brokenpip3.gymbro.ui.screens.results.WorkoutRepositoryResultsSource
 import com.brokenpip3.gymbro.ui.screens.workout.WorkoutRepositoryActiveWorkoutSource
+import com.brokenpip3.gymbro.ui.screens.workout.WorkoutRestTimer
+import com.brokenpip3.gymbro.ui.screens.workout.rememberWorkoutRestTimerState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -56,6 +58,8 @@ fun GymbroApp() {
     val showBackButton = isNestedRoute(currentRoute)
     val showBottomBar = shouldShowBottomBar(currentRoute)
     val activeWorkoutRun by application.workoutRepository.observeActiveWorkoutRun().collectAsState(initial = null)
+    val workoutPreferences by application.exerciseListSettings.workoutPreferences.collectAsState()
+    val restTimer = rememberWorkoutRestTimerState(workoutPreferences, activeWorkoutRun?.id)
     val showActiveWorkoutBanner =
         shouldShowActiveWorkoutBanner(
             route = currentRoute,
@@ -79,22 +83,7 @@ fun GymbroApp() {
         },
         bottomBar = {
             if (showBottomBar) {
-                NavigationBar {
-                    GymbroDestination.bottomDestinations.forEach { destination ->
-                        val selected = destination.matchesRoute(currentRoute)
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = { navController.navigateToBottomDestination(destination) },
-                            icon = {
-                                Icon(
-                                    imageVector = destination.icon,
-                                    contentDescription = destination.label,
-                                )
-                            },
-                            label = { Text(text = destination.navigationLabel, maxLines = 1) },
-                        )
-                    }
-                }
+                GymbroBottomBar(currentRoute, navController::navigateToBottomDestination)
             }
         },
     ) { innerPadding ->
@@ -119,6 +108,40 @@ fun GymbroApp() {
                 themeSettings = application.themeSettings,
                 exerciseListSettings = application.exerciseListSettings,
                 modifier = Modifier.weight(1f),
+                onSetCompleted = { runId ->
+                    val options = application.exerciseListSettings.workoutPreferences.value
+                    if (options.restTimerEnabled) {
+                        restTimer.start(runId, options.restDurationSeconds)
+                    }
+                },
+            )
+            restTimer.countdown
+                ?.takeIf { workoutPreferences.restTimerEnabled && it.runId == activeWorkoutRun?.id }
+                ?.let { countdown ->
+                    WorkoutRestTimer(countdown = countdown, onDismiss = restTimer::clear)
+                }
+        }
+    }
+}
+
+@Composable
+private fun GymbroBottomBar(
+    currentRoute: String?,
+    onSelect: (GymbroDestination) -> Unit,
+) {
+    NavigationBar {
+        GymbroDestination.bottomDestinations.forEach { destination ->
+            val selected = destination.matchesRoute(currentRoute)
+            NavigationBarItem(
+                selected = selected,
+                onClick = { onSelect(destination) },
+                icon = {
+                    Icon(
+                        imageVector = destination.icon,
+                        contentDescription = destination.label,
+                    )
+                },
+                label = { Text(text = destination.navigationLabel, maxLines = 1) },
             )
         }
     }

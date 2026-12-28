@@ -23,6 +23,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -45,6 +46,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,6 +81,8 @@ fun WorkoutRoute(
     onWorkoutDiscarded: () -> Unit = {},
     onOpenExerciseStats: (Long) -> Unit = {},
     modifier: Modifier = Modifier,
+    exerciseLockEnabled: Boolean = true,
+    onSetCompleted: (Long) -> Unit = {},
 ) {
     val viewModel: ActiveWorkoutViewModel =
         viewModel(
@@ -127,9 +133,10 @@ fun WorkoutRoute(
 
     ActiveWorkoutScreen(
         uiState = uiState,
+        exerciseLockEnabled = exerciseLockEnabled,
         onAddSetRow = viewModel::addSetRow,
         onUpdateSetMetrics = viewModel::updateSetMetrics,
-        onUpdateSetCompletion = viewModel::updateSetCompletion,
+        onUpdateSetCompletion = { setId, completed -> viewModel.updateSetCompletion(setId, completed, onSetCompleted) },
         onUpdateSetNotes = viewModel::updateSetNotes,
         onAddSet = viewModel::addSet,
         onAddEmptySet = viewModel::addEmptySet,
@@ -196,9 +203,11 @@ fun ActiveWorkoutScreen(
     onDismissExerciseInfo: () -> Unit = {},
     onOpenExerciseStats: (Long) -> Unit = {},
     modifier: Modifier = Modifier,
+    exerciseLockEnabled: Boolean = true,
 ) {
     val actions =
         ActiveWorkoutActions(
+            exerciseLockEnabled = exerciseLockEnabled,
             onAddSetRow = onAddSetRow,
             onUpdateSetMetrics = onUpdateSetMetrics,
             onUpdateSetCompletion = onUpdateSetCompletion,
@@ -269,6 +278,7 @@ fun ActiveWorkoutScreen(
 }
 
 private data class ActiveWorkoutActions(
+    val exerciseLockEnabled: Boolean,
     val onAddSetRow: (Long) -> Unit,
     val onUpdateSetMetrics: (Long, String, String, String, String, String) -> Unit,
     val onUpdateSetCompletion: (Long, Boolean) -> Unit,
@@ -301,6 +311,9 @@ private fun ActiveWorkoutContent(
     modifier: Modifier = Modifier,
 ) {
     var nowMillis by remember(workout.startedAt) { mutableStateOf(System.currentTimeMillis()) }
+    var lockedExerciseIds by rememberSaveable(workout.runId, actions.exerciseLockEnabled) {
+        mutableStateOf(longArrayOf())
+    }
     var editRequest by remember { mutableStateOf<SetEditRequest?>(null) }
     var notesEditRequest by remember { mutableStateOf<ExerciseNotesEditRequest?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -351,6 +364,16 @@ private fun ActiveWorkoutContent(
             ) { exercise ->
                 DismissibleExerciseItem(
                     exercise = exercise,
+                    isLocked = actions.exerciseLockEnabled && exercise.exerciseResultId in lockedExerciseIds,
+                    onLockChange = { locked ->
+                        val id = exercise.exerciseResultId
+                        lockedExerciseIds =
+                            if (locked) {
+                                lockedExerciseIds + id
+                            } else {
+                                lockedExerciseIds.filterNot { it == id }.toLongArray()
+                            }
+                    },
                     actions = actions,
                     onEditSet = { request -> editRequest = request },
                     onEditExerciseNotes = { request -> notesEditRequest = request },
@@ -367,7 +390,6 @@ private fun ActiveWorkoutContent(
                 )
             }
         }
-
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
@@ -396,29 +418,12 @@ private fun ActiveWorkoutContent(
     }
 
     editRequest?.let { request ->
-        val exercise = workout.exercises.find { it.exerciseResultId == request.exerciseResultId }
-        val isOnlySet = exercise?.sets?.singleOrNull()?.id == request.setId
-        SetEditDialog(
+        ActiveWorkoutSetEditDialog(
             request = request,
+            workout = workout,
+            isLocked = actions.exerciseLockEnabled && request.exerciseResultId in lockedExerciseIds,
+            actions = actions,
             onDismiss = { editRequest = null },
-            onDelete = {
-                actions.onDeleteSet(request.setId)
-                editRequest = null
-            },
-            onDeleteExercise =
-                if (isOnlySet) {
-                    {
-                        actions.onDeleteExercise(request.exerciseResultId)
-                        editRequest = null
-                    }
-                } else {
-                    null
-                },
-            onSave = { setId, repsText, weightText, minutesText, secondsText, distanceText, notesText ->
-                actions.onUpdateSetMetrics(setId, repsText, weightText, minutesText, secondsText, distanceText)
-                actions.onUpdateSetNotes(setId, notesText)
-                editRequest = null
-            },
         )
     }
 
@@ -594,15 +599,19 @@ private fun WorkoutActionRow(
 @Composable
 private fun DismissibleExerciseItem(
     exercise: WorkoutExerciseUiModel,
+    isLocked: Boolean,
+    onLockChange: (Boolean) -> Unit,
     actions: ActiveWorkoutActions,
     onEditSet: (SetEditRequest) -> Unit,
     onEditExerciseNotes: (ExerciseNotesEditRequest) -> Unit,
 ) {
+    val locked by rememberUpdatedState(isLocked)
+
     @Suppress("DEPRECATION")
     val dismissState =
         rememberSwipeToDismissBoxState(
             confirmValueChange = { value ->
-                if (value != SwipeToDismissBoxValue.Settled) {
+                if (!locked && value != SwipeToDismissBoxValue.Settled) {
                     actions.onDeleteExercise(exercise.exerciseResultId)
                 }
                 false
@@ -610,8 +619,8 @@ private fun DismissibleExerciseItem(
         )
     SwipeToDismissBox(
         state = dismissState,
-        enableDismissFromStartToEnd = true,
-        enableDismissFromEndToStart = true,
+        enableDismissFromStartToEnd = !isLocked,
+        enableDismissFromEndToStart = !isLocked,
         backgroundContent = {
             Row(
                 modifier =
@@ -638,6 +647,8 @@ private fun DismissibleExerciseItem(
         ) {
             ExerciseRoutineSection(
                 exercise = exercise,
+                isLocked = isLocked,
+                onLockChange = onLockChange,
                 actions = actions,
                 onEditSet = onEditSet,
                 onEditExerciseNotes = onEditExerciseNotes,
@@ -650,10 +661,13 @@ private fun DismissibleExerciseItem(
 @Composable
 private fun ExerciseRoutineSection(
     exercise: WorkoutExerciseUiModel,
+    isLocked: Boolean,
+    onLockChange: (Boolean) -> Unit,
     actions: ActiveWorkoutActions,
     onEditSet: (SetEditRequest) -> Unit,
     onEditExerciseNotes: (ExerciseNotesEditRequest) -> Unit,
 ) {
+    val locked by rememberUpdatedState(isLocked)
     Column(
         modifier =
             Modifier
@@ -663,6 +677,8 @@ private fun ExerciseRoutineSection(
     ) {
         ExerciseRoutineHeader(
             exercise = exercise,
+            isLocked = isLocked,
+            onLockChange = onLockChange.takeIf { actions.exerciseLockEnabled },
             onEditExerciseNotes = onEditExerciseNotes,
             onShowExerciseInfo = actions.onShowExerciseInfo,
         )
@@ -677,7 +693,7 @@ private fun ExerciseRoutineSection(
                         confirmValueChange = { value ->
                             when (value) {
                                 SwipeToDismissBoxValue.EndToStart -> onEditSet(setEditRequest(exercise, set))
-                                SwipeToDismissBoxValue.StartToEnd -> actions.onDeleteSet(set.id)
+                                SwipeToDismissBoxValue.StartToEnd -> if (!locked) actions.onDeleteSet(set.id)
                                 SwipeToDismissBoxValue.Settled -> Unit
                             }
                             false
@@ -685,7 +701,7 @@ private fun ExerciseRoutineSection(
                     )
                 SwipeToDismissBox(
                     state = dismissState,
-                    enableDismissFromStartToEnd = true,
+                    enableDismissFromStartToEnd = !isLocked,
                     enableDismissFromEndToStart = true,
                     backgroundContent = {
                         SetSwipeBackground(action = setSwipeAction(dismissState.dismissDirection))
@@ -697,6 +713,7 @@ private fun ExerciseRoutineSection(
                             set = set,
                             setNumber = displayedSetNumber(index),
                             onEditSet = onEditSet,
+                            modifier = Modifier.testTag("workout-set-${set.id}"),
                             onUpdateSetCompletion = actions.onUpdateSetCompletion,
                         )
                     }
@@ -704,18 +721,27 @@ private fun ExerciseRoutineSection(
             }
         }
 
-        AddSetControls(
-            exercise = exercise,
-            onAddSet = actions.onAddSet,
-            onAddEmptySet = actions.onAddEmptySet,
-            onCopyPrevious = actions.onAddSetRow,
-        )
+        val addSetState = rememberSaveableStateHolder()
+        if (isLocked) {
+            LockedSetActions(exerciseResultId = exercise.exerciseResultId)
+        } else {
+            addSetState.SaveableStateProvider(exercise.exerciseResultId) {
+                AddSetControls(
+                    exercise = exercise,
+                    onAddSet = actions.onAddSet,
+                    onAddEmptySet = actions.onAddEmptySet,
+                    onCopyPrevious = actions.onAddSetRow,
+                )
+            }
+        }
     }
 }
 
 @Composable
 private fun ExerciseRoutineHeader(
     exercise: WorkoutExerciseUiModel,
+    isLocked: Boolean,
+    onLockChange: ((Boolean) -> Unit)?,
     onEditExerciseNotes: (ExerciseNotesEditRequest) -> Unit,
     onShowExerciseInfo: (ExerciseInfoRequest) -> Unit,
 ) {
@@ -778,7 +804,12 @@ private fun ExerciseRoutineHeader(
 
         if (actionPlacement == RoutineHeaderActionPlacement.BelowTitle) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                titleContent()
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        titleContent()
+                    }
+                    if (onLockChange != null) ExerciseLockToggle(isLocked, onLockChange)
+                }
                 actionContent()
             }
         } else {
@@ -791,8 +822,22 @@ private fun ExerciseRoutineHeader(
                     titleContent()
                 }
                 actionContent()
+                if (onLockChange != null) ExerciseLockToggle(isLocked, onLockChange)
             }
         }
+    }
+}
+
+@Composable
+private fun ExerciseLockToggle(
+    isLocked: Boolean,
+    onLockChange: (Boolean) -> Unit,
+) {
+    FilledTonalIconToggleButton(checked = isLocked, onCheckedChange = onLockChange) {
+        Icon(
+            imageVector = if (isLocked) GymbroIcons.Lock else GymbroIcons.LockOpen,
+            contentDescription = if (isLocked) "Unlock exercise" else "Lock exercise",
+        )
     }
 }
 
@@ -1179,10 +1224,49 @@ private fun RoutineSetRow(
 }
 
 @Composable
+private fun ActiveWorkoutSetEditDialog(
+    request: SetEditRequest,
+    workout: ActiveWorkoutUiModel,
+    isLocked: Boolean,
+    actions: ActiveWorkoutActions,
+    onDismiss: () -> Unit,
+) {
+    val exercise = workout.exercises.find { it.exerciseResultId == request.exerciseResultId }
+    val isOnlySet = exercise?.sets?.singleOrNull()?.id == request.setId
+    SetEditDialog(
+        request = request,
+        onDismiss = onDismiss,
+        onDelete =
+            if (isLocked) {
+                null
+            } else {
+                {
+                    actions.onDeleteSet(request.setId)
+                    onDismiss()
+                }
+            },
+        onDeleteExercise =
+            if (!isLocked && isOnlySet) {
+                {
+                    actions.onDeleteExercise(request.exerciseResultId)
+                    onDismiss()
+                }
+            } else {
+                null
+            },
+        onSave = { setId, repsText, weightText, minutesText, secondsText, distanceText, notesText ->
+            actions.onUpdateSetMetrics(setId, repsText, weightText, minutesText, secondsText, distanceText)
+            actions.onUpdateSetNotes(setId, notesText)
+            onDismiss()
+        },
+    )
+}
+
+@Composable
 private fun SetEditDialog(
     request: SetEditRequest,
     onDismiss: () -> Unit,
-    onDelete: () -> Unit,
+    onDelete: (() -> Unit)?,
     onDeleteExercise: (() -> Unit)?,
     onSave: (
         setId: Long,
@@ -1284,10 +1368,11 @@ private fun SetEditDialog(
             }
         },
         dismissButton = {
-            SetEditDismissButtons(onCancel = onDismiss) {
-                keyboardDismissal.dismiss()
-                onDelete()
-            }
+            SetEditDismissButtons(
+                onCancel = onDismiss,
+                onDeleteSet = onDelete,
+                onBeforeDelete = keyboardDismissal::dismiss,
+            )
         },
     )
 }
@@ -1295,14 +1380,22 @@ private fun SetEditDialog(
 @Composable
 private fun SetEditDismissButtons(
     onCancel: () -> Unit,
-    onDeleteSet: () -> Unit,
+    onDeleteSet: (() -> Unit)?,
+    onBeforeDelete: () -> Unit,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(onClick = onCancel) {
             Text(text = "Cancel")
         }
-        TextButton(onClick = onDeleteSet) {
-            Text(text = "Delete set", color = MaterialTheme.colorScheme.error)
+        if (onDeleteSet != null) {
+            TextButton(
+                onClick = {
+                    onBeforeDelete()
+                    onDeleteSet()
+                },
+            ) {
+                Text(text = "Delete set", color = MaterialTheme.colorScheme.error)
+            }
         }
     }
 }

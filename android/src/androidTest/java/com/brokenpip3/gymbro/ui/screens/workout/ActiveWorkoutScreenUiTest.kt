@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -20,6 +21,8 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.brokenpip3.gymbro.data.entities.ScheduleExerciseEntity
@@ -238,6 +241,50 @@ class ActiveWorkoutScreenUiTest {
 
         assertEquals(101L, completedSetId)
         assertEquals(false, completed)
+        composeRule.onNodeWithText("Rest").assertDoesNotExist()
+    }
+
+    @Test
+    fun lockedExerciseDisablesRowChangesAndStillAllowsCompletion() {
+        val completed = androidx.compose.runtime.mutableStateOf(false)
+        var deletedSets = 0
+        var deletedExercises = 0
+        composeRule.setContent {
+            GymbroTheme {
+                ActiveWorkoutScreen(
+                    uiState = activeWorkoutState(setCompleted = completed.value),
+                    onUpdateSetCompletion = { _, isCompleted -> completed.value = isCompleted },
+                    onDeleteSet = { deletedSets++ },
+                    onDeleteExercise = { deletedExercises++ },
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription("Lock exercise").performScrollTo().performClick()
+        composeRule.onNodeWithText("Copy previous").performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithText("Add set").assertIsNotEnabled()
+        composeRule.onNodeWithTag("workout-set-101").performScrollTo().performTouchInput { swipeRight() }
+        composeRule.onNodeWithText("Back Squat").performScrollTo().performTouchInput { swipeRight() }
+        composeRule.runOnIdle {
+            assertEquals(0, deletedSets)
+            assertEquals(0, deletedExercises)
+        }
+        composeRule.onNodeWithTag("set-101-completion").performScrollTo().performClick()
+        assertEquals(true, completed.value)
+        composeRule.onNodeWithContentDescription("Unlock exercise").performScrollTo().performClick()
+        composeRule.onNodeWithText("Copy previous").performScrollTo().assertIsEnabled()
+    }
+
+    @Test
+    fun disablingExerciseLockHidesTheToggleAndLeavesRowActionsEnabled() {
+        composeRule.setContent {
+            GymbroTheme {
+                ActiveWorkoutScreen(uiState = activeWorkoutState(), exerciseLockEnabled = false)
+            }
+        }
+
+        composeRule.onNodeWithText("Copy previous").performScrollTo().assertIsEnabled()
+        composeRule.onNodeWithContentDescription("Lock exercise").assertDoesNotExist()
     }
 
     @Test
@@ -492,6 +539,7 @@ private fun activeWorkoutState(
     availableExercises: List<AvailableWorkoutExerciseUiModel> = emptyList(),
     exerciseInfo: ExerciseInfoUiModel? = null,
     deletedSetForUndo: DeletedSetSnapshot? = null,
+    setCompleted: Boolean = true,
 ): ActiveWorkoutUiState =
     ActiveWorkoutUiState(
         isLoading = false,
@@ -517,7 +565,7 @@ private fun activeWorkoutState(
                                         durationSeconds = null,
                                         distance = null,
                                         notes = null,
-                                        isCompleted = true,
+                                        isCompleted = setCompleted,
                                     ),
                                 ),
                         ),

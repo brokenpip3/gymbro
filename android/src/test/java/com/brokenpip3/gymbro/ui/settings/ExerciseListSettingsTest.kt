@@ -2,6 +2,7 @@ package com.brokenpip3.gymbro.ui.settings
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -59,5 +60,24 @@ class ExerciseListSettingsTest {
         assertTrue(
             SharedPreferencesExerciseListSettings(context).keepScreenOnDuringWorkouts.value,
         )
+    }
+
+    @Test
+    fun workoutOptionsDefaultToLockOnAndTimerOff() {
+        val settings = SharedPreferencesExerciseListSettings(ApplicationProvider.getApplicationContext<Context>())
+
+        assertEquals(WorkoutPreferences(false, 90, RestTimerEndAction.Quiet, true), settings.workoutPreferences.value)
+    }
+
+    @Test
+    fun persistsWorkoutOptions() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val settings = SharedPreferencesExerciseListSettings(context)
+        val options = WorkoutPreferences(true, 125, RestTimerEndAction.Haptic, false)
+
+        settings.setWorkoutPreferences(options)
+
+        assertEquals(options, settings.workoutPreferences.value)
+        assertEquals(options, SharedPreferencesExerciseListSettings(context).workoutPreferences.value)
     }
 }
